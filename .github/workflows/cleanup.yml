@@ -4,10 +4,11 @@ on:
     - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
-      force:
-        description: 'Force clean immediately (ignore 3-hour age check)'
-        type: boolean
-        default: false
+      hours:
+        description: 'Expiration threshold in hours (0 = clean immediately, 1 = older than 1h, etc.)'
+        required: true
+        default: '3'
+        type: string
 
 permissions:
   contents: write
@@ -21,9 +22,9 @@ jobs:
           ref: snapshots
           fetch-depth: 1
 
-      - name: Clean *.txt if latest commit is older than 3 hours
+      - name: Clean *.txt if latest commit is expired
         env:
-          FORCE_CLEAN: ${{ inputs.force || 'false' }}
+          INPUT_HOURS: ${{ inputs.hours }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -33,18 +34,25 @@ jobs:
             exit 0
           fi
 
+          hours="${INPUT_HOURS:-3}"
+          if ! [[ "$hours" =~ ^[0-9]+$ ]]; then
+            echo "Invalid hours '$hours', falling back to default 3 hours."
+            hours=3
+          fi
+
+          threshold=$(( hours * 3600 ))
           last_ts=$(git log -1 --format=%ct)
           now_ts=$(date -u +%s)
           age=$((now_ts - last_ts))
-          echo "Latest snapshots commit age: ${age}s (threshold: 10800s)"
+          echo "Snapshots commit age: ${age}s (target threshold: ${threshold}s / ${hours}h)"
 
-          if [ "$FORCE_CLEAN" != "true" ] && [ "$age" -lt 10800 ]; then
-            echo "Not expired yet."
+          if [ "$threshold" -gt 0 ] && [ "$age" -lt "$threshold" ]; then
+            echo "Not expired yet (age ${age}s < threshold ${threshold}s). Skipping clean."
             exit 0
           fi
 
           git checkout --orphan clean
           git rm -f --ignore-unmatch -- '*.txt'
           git -c user.name='action-user' -c user.email='action-user@users.noreply.github.com' \
-            commit --allow-empty -m "Clean expired snapshots"
+            commit --allow-empty -m "Clean expired snapshots (older than ${hours}h)"
           git push --force-with-lease origin HEAD:snapshots

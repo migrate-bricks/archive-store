@@ -1,0 +1,50 @@
+name: cleanup-snapshots
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force clean immediately (ignore 3-hour age check)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: snapshots
+          fetch-depth: 1
+
+      - name: Clean *.txt if latest commit is older than 3 hours
+        env:
+          FORCE_CLEAN: ${{ inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(*.txt)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "snapshots has no .txt files, nothing to do."
+            exit 0
+          fi
+
+          last_ts=$(git log -1 --format=%ct)
+          now_ts=$(date -u +%s)
+          age=$((now_ts - last_ts))
+          echo "Latest snapshots commit age: ${age}s (threshold: 10800s)"
+
+          if [ "$FORCE_CLEAN" != "true" ] && [ "$age" -lt 10800 ]; then
+            echo "Not expired yet."
+            exit 0
+          fi
+
+          git checkout --orphan clean
+          git rm -f --ignore-unmatch -- '*.txt'
+          git -c user.name='action-user' -c user.email='action-user@users.noreply.github.com' \
+            commit --allow-empty -m "Clean expired snapshots"
+          git push --force-with-lease origin HEAD:snapshots

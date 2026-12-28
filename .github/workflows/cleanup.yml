@@ -1,13 +1,13 @@
 name: cleanup-snapshots
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       hours:
-        description: 'Expiration threshold in hours (0 = clean immediately, 1 = older than 1h, etc.)'
+        description: "Expiration threshold in hours (0 = clean immediately, 1 = older than 1h, etc.)"
         required: true
-        default: '3'
+        default: "3"
         type: string
 
 permissions:
